@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>가챠 도트 - 뽑기 프로토타입</title>
+<style>
+  body{margin:0;background:#0d0f1a;color:#eee;font-family:"Malgun Gothic",sans-serif;image-rendering:pixelated}
+  header{padding:12px 20px;display:flex;gap:16px;align-items:center;background:#161a2e}
+  header b{font-size:18px}
+  .tabs button,.act button{background:#2a3050;color:#eee;border:2px solid #4a5280;padding:8px 14px;cursor:pointer;font-family:inherit}
+  .tabs button.on{background:#5865c8}
+  .act button:hover{background:#3a4270}
+  main{padding:20px;max-width:900px;margin:auto}
+  .info{opacity:.8;font-size:14px;margin:8px 0 16px}
+  #stage{position:fixed;inset:0;background:rgba(0,0,0,.92);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:9}
+  #stage.on{display:flex}
+  .star-fall{position:absolute;width:6px;height:6px;border-radius:50%;animation:fall 1.1s ease-in forwards}
+  @keyframes fall{from{transform:translate(-40vw,-50vh);opacity:1}to{transform:translate(0,0);opacity:0}}
+  .cards{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;max-width:760px}
+  .card{width:140px;height:240px;border:3px solid;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:#1b1f36;transition:filter .5s}
+  .card.sil{filter:brightness(0)}
+  .card .px{width:64px;height:64px}
+  .card small{opacity:.8}
+  #inv{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+  .slot{border:2px solid;padding:8px;background:#161a2e;font-size:13px}
+  .r1{border-color:#9aa0a6;color:#cfd3d6}.r2{border-color:#4caf50;color:#8fe08f}.r3{border-color:#42a5f5;color:#8cc8ff}.r4{border-color:#ab47bc;color:#e0a0f0}.r5{border-color:#ffb300;color:#ffd76a}
+  #close{margin-top:20px}
+</style>
+</head>
+<body>
+<canvas id="bg" style="position:fixed;inset:0;width:100%;height:100%;z-index:-1;image-rendering:pixelated"></canvas>
+<header>
+  <b>가챠 도트</b>
+  <span class="tabs"><button data-t="캐릭터" class="on">캐릭터</button><button data-t="펫">펫</button><button data-t="무기">무기</button></span>
+</header>
+<main>
+  <div class="act"><button onclick="pull(1)">1회 뽑기</button> <button onclick="pull(10)">10연차</button> <button onclick="sim()">10만 회 시뮬</button></div>
+  <div class="info" id="info"></div>
+  <h3>인벤토리</h3>
+  <div id="inv"></div>
+  <h3>팀 편성 · 탐험</h3>
+  <div class="act">
+    <select id="selC"></select> <select id="selP"></select> <select id="selW"></select>
+    <button onclick="explore()">탐험 보내기</button>
+  </div>
+  <pre id="log" style="background:#161a2ecc;padding:10px;min-height:80px;white-space:pre-wrap"></pre>
+</main>
+<div id="stage"><div class="cards" id="cards"></div><div class="act" id="close"><button onclick="closeStage()">닫기</button></div></div>
+
+<script>
+// 확률표 (기획서 기준). 이름은 임시 — 실제 이름/이미지 경로로 교체
+const RATES=[[1,50],[2,30],[3,14],[4,5],[5,1]], PITY=80;
+const COLORS={1:'#9aa0a6',2:'#4caf50',3:'#42a5f5',4:'#ab47bc',5:'#ffb300'};
+const JOBS=['검사','창기사','궁수','마법사','암살자','성직자'];
+const COUNT={1:4,2:3,3:2,4:2,5:1};
+// [이름, 별, 직업, 일러 시트 칸, 에셋 시트 칸] — 이름은 서연 일러 카드 기준
+const mk=(type,rows)=>rows.map(([name,rarity,job,ill,col])=>({name,type,rarity,job,ill,col}));
+const POOLS={
+  캐릭터:mk('캐릭터',[['레오',1,'검사',0,0],['니나',1,'궁수',1,1],['마리',1,'성직자',3,3],['피오',1,'마법사',2,2],
+    ['루나',2,'마법사',6,6],['하루',2,'창기사',5,5],['제드',2,'암살자',4,4],['세린',3,'마법사',8,8],['소라',3,'궁수',7,7],
+    ['렌',4,'창기사',10,10],['엘라',4,'성직자',9,9],['아스트라',5,'검사',11,11]]),
+  무기:mk('무기',[['녹슨 검',1,'검사',null,0],['나무 활',1,'궁수',null,1],['견습 지팡이',1,'마법사',null,2],['낡은 단검',1,'암살자',null,5],
+    ['은빛 단검',2,'암살자',null,3],['강철 창',2,'창기사',null,4],['사제의 홀',2,'성직자',null,6],['화염 지팡이',2,'마법사',null,null],
+    ['질풍의 활',3,'궁수',null,7],['서리 지팡이',3,'마법사',null,8],['용의 창',4,'창기사',null,9],['성스러운 방패',4,'성직자',null,10],['별의 검',5,'검사',null,11]]),
+  펫:mk('펫',[['콩이',1,null,null,0],['삐약',1,null,null,1],['말랑',1,null,null,2],['꼬북',1,null,null,3],
+    ['솜사탕',2,null,null,4],['부엉',2,null,null,5],['여울',2,null,null,6],['서리',3,null,null,7],['반짝',3,null,null,8],
+    ['불꽃',4,null,null,9],['달빛',4,null,null,10],['은하',5,null,null,11]]),
+};
+let type='캐릭터';
+const state={pity:{캐릭터:0,펫:0,무기:0},total:0,inv:[]};
+
+function rollRarity(t){
+  state.pity[t]++;
+  if(state.pity[t]>=PITY){state.pity[t]=0;return 5;}
+  let x=Math.random()*100;
+  for(const [r,w] of RATES){if((x-=w)<0){if(r===5)state.pity[t]=0;return r;}}
+  return 1;
+}
+function rollOne(t){const r=rollRarity(t);const c=POOLS[t].filter(i=>i.rarity===r);return c[Math.floor(Math.random()*c.length)];}
+
+// 임시 도트: 이름 해시로 8x8 대칭 픽셀
+// 시트(1536x1024)에서 잘라 쓰기. 일러: 6x2 로스터 / 도트·무기·펫: 에셋 시트 1~3줄(칸 128px)
+const ILL='../../12인 애니메이션 판타지 캐릭터 로스터.png', ASSET='../../가챠 RPG 치비 캐릭터 에셋 시트.png';
+function crop(src,x,y,w,h,s){
+  const d=document.createElement('div');
+  d.style.cssText=`width:${w*s}px;height:${h*s}px;background:url('${src}') ${-x*s}px ${-y*s}px/${1536*s}px ${1024*s}px no-repeat;border-radius:6px`;
+  return d;
+}
+const ROW={캐릭터:[20,235],무기:[250,155],펫:[400,135]};
+function illust(item){const i=item.ill;return crop(ILL,(i%6)*256,Math.floor(i/6)*512,256,512,0.34);}
+function dot(item){if(item.col==null)return null;const [y,h]=ROW[item.type];return crop(ASSET,item.col*128,y,128,h,item.type==='캐릭터'?0.3:0.4);}
+function pixel(item){
+  if(item.type==='캐릭터') return illust(item);
+  if(item.col!=null) return crop(ASSET,item.col*128,ROW[item.type][0],128,ROW[item.type][1],0.8);
+  const c=document.createElement('canvas');c.width=c.height=8;c.className='px';
+  const g=c.getContext('2d');let h=0;for(const ch of item.name)h=(h*31+ch.charCodeAt(0))>>>0;
+  g.fillStyle=COLORS[item.rarity];
+  for(let y=0;y<8;y++)for(let x=0;x<4;x++){h=(h*1103515245+12345)>>>0;if(h&0x10000){g.fillRect(x,y,1,1);g.fillRect(7-x,y,1,1);}}
+  return c;
+}
+
+function pull(n){
+  const res=Array.from({length:n},()=>rollOne(type));
+  state.total+=n;state.inv.push(...res);
+  const best=Math.max(...res.map(i=>i.rarity));
+  show(res,best);render();
+}
+function show(res,best){
+  const st=document.getElementById('stage'),cards=document.getElementById('cards');
+  cards.innerHTML='';st.classList.add('on');
+  // 1) 별똥별 색 예고 (최고 등급 색)
+  for(let k=0;k<12;k++){const s=document.createElement('div');s.className='star-fall';s.style.background=COLORS[best];s.style.boxShadow=`0 0 12px ${COLORS[best]}`;s.style.left=(40+Math.random()*30)+'%';s.style.top=(30+Math.random()*30)+'%';s.style.animationDelay=(k*0.05)+'s';st.appendChild(s);setTimeout(()=>s.remove(),1800);}
+  // 2) 실루엣 → 3) 등장
+  setTimeout(()=>{
+    res.forEach((it,i)=>{
+      const d=document.createElement('div');d.className='card sil r'+it.rarity;
+      d.append(pixel(it));d.insertAdjacentHTML('beforeend',`<div>${'★'.repeat(it.rarity)}</div><div>${it.name}</div><small>${it.job??''}</small>`);
+      cards.append(d);setTimeout(()=>d.classList.remove('sil'),600+i*120);
+    });
+  },1200);
+}
+function closeStage(){document.getElementById('stage').classList.remove('on');}
+
+function render(){
+  document.getElementById('info').textContent=`[${type}] 천장까지 ${PITY-state.pity[type]}회 · 총 ${state.total}회 뽑음 · 풀 ${POOLS[type].length}개`;
+  fillTeam();
+  const inv=document.getElementById('inv');inv.innerHTML='';
+  const cnt={};state.inv.forEach(i=>{cnt[i.name]=(cnt[i.name]||{i,n:0});cnt[i.name].n++;});
+  Object.values(cnt).sort((a,b)=>b.i.rarity-a.i.rarity).forEach(({i,n})=>{
+    inv.insertAdjacentHTML('beforeend',`<div class="slot r${i.rarity}">${dot(i)?.outerHTML??''}${'★'.repeat(i.rarity)} ${i.name}<br><small>${i.type}${i.job?' · '+i.job:''} ×${n}</small></div>`);
+  });
+}
+// 팀: 캐릭터1+펫1+무기1, 무기 직업 = 캐릭터 직업이어야 장착
+function fillTeam(){
+  const owned=t=>[...new Map(state.inv.filter(i=>i.type===t).map(i=>[i.name,i])).values()].sort((a,b)=>b.rarity-a.rarity);
+  [['selC','캐릭터'],['selP','펫'],['selW','무기']].forEach(([id,t])=>{
+    const s=document.getElementById(id),prev=s.value;
+    s.innerHTML=`<option value="">${t} 선택</option>`+owned(t).map(i=>`<option value="${i.name}">${'★'.repeat(i.rarity)} ${i.name}${i.job?' ('+i.job+')':''}</option>`).join('');
+    s.value=prev;
+  });
+}
+const find=n=>state.inv.find(i=>i.name===n);
+function explore(){
+  const log=document.getElementById('log');
+  const c=find(selC.value),p=find(selP.value),w=find(selW.value);
+  if(!c||!p||!w){log.textContent='캐릭터·펫·무기를 하나씩 골라요.';return;}
+  if(w.job!==c.job){log.textContent=`${w.name}은(는) ${w.job} 전용이라 ${c.job}은(는) 못 써요.`;return;}
+  // 자동 전투: 팀 전투력 vs 몬스터 3마리
+  let hp=50+c.rarity*20, atk=5+c.rarity*3+w.rarity*4+p.rarity*2, lines=[`[출발] ${c.name} + ${p.name} + ${w.name} · HP ${hp} · 공격 ${atk}`];
+  for(let s=1;s<=3&&hp>0;s++){
+    let mhp=30*s+Math.floor(Math.random()*20), matk=4*s+2;
+    while(mhp>0&&hp>0){mhp-=atk+Math.floor(Math.random()*5);if(mhp>0)hp-=matk+Math.floor(Math.random()*4);}
+    lines.push(hp>0?`${s}구역 몬스터 처치 (남은 HP ${hp})`:`${s}구역에서 쓰러짐...`);
+  }
+  lines.push(hp>0?'탐험 성공!':'탐험 실패.');
+  log.textContent=lines.join('\n');
+}
+function sim(){
+  const N=100000,c={1:0,2:0,3:0,4:0,5:0},save=state.pity[type];state.pity[type]=0;
+  for(let i=0;i<N;i++)c[rollRarity(type)]++;
+  state.pity[type]=save;
+  alert('10만 회 결과\n'+[1,2,3,4,5].map(r=>`★${r}: ${(c[r]/N*100).toFixed(2)}%`).join('\n')+'\n(★5는 천장 포함이라 1%보다 높게 나옴)');
+}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.remove('on'));b.classList.add('on');type=b.dataset.t;render();});
+render();
+
+// 배경: 저해상도 픽셀 밤하늘 + 반짝이는 별 + 언덕 실루엣
+(function(){
+  const c=document.getElementById('bg'),g=c.getContext('2d'),W=160,H=90;c.width=W;c.height=H;
+  const stars=Array.from({length:70},()=>({x:Math.random()*W|0,y:Math.random()*H*0.65|0,p:Math.random()*6}));
+  const hill=Array.from({length:W},(_,x)=>H-14-Math.round(5*Math.sin(x/17)+3*Math.sin(x/7+1)));
+  function draw(t){
+    const sky=['#0b0d1c','#10142b','#161b3a','#1f2550','#2a2f60'];
+    for(let i=0;i<5;i++){g.fillStyle=sky[i];g.fillRect(0,i*H/5|0,W,Math.ceil(H/5));}
+    g.fillStyle='#f4e9b0';g.fillRect(128,10,6,6);g.fillStyle='#fff8d0';g.fillRect(129,11,3,3); // 달
+    stars.forEach(s=>{const b=Math.sin(t/600+s.p);if(b>-0.3){g.fillStyle=b>0.7?'#ffffff':'#8f96c8';g.fillRect(s.x,s.y,1,1);}});
+    g.fillStyle='#090a14';for(let x=0;x<W;x++)g.fillRect(x,hill[x],1,H-hill[x]);
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>
