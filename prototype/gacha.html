@@ -80,7 +80,7 @@ function rollOne(t){const r=rollRarity(t);const c=POOLS[t].filter(i=>i.rarity===
 
 // 임시 도트: 이름 해시로 8x8 대칭 픽셀
 // 시트(1536x1024)에서 잘라 쓰기. 일러: 6x2 로스터 / 도트·무기·펫: 에셋 시트 1~3줄(칸 128px)
-const ILL='../../12인 애니메이션 판타지 캐릭터 로스터.png', ASSET='../../가챠 RPG 치비 캐릭터 에셋 시트.png';
+const ILL='images/roster.png', ASSET='images/assets.png';
 function crop(src,x,y,w,h,s){
   const d=document.createElement('div');
   d.style.cssText=`width:${w*s}px;height:${h*s}px;background:url('${src}') ${-x*s}px ${-y*s}px/${1536*s}px ${1024*s}px no-repeat;border-radius:6px`;
