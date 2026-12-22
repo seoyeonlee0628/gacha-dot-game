@@ -59,7 +59,7 @@ async function scene(g, s) {
   if (g.mode === 'chat') await more(g, s.chat ? '다음 톡 보기' : '계속');
   g.mode = s.chat ? 'chat' : 'meet'; g.room = s.chat || s.meet; g.who = s.chat && s.chat !== 'group' ? s.chat : null;
   show('play'); $('#play').className = g.mode; $('#log').innerHTML = ''; choices(null); $('#thought').textContent = ''; $('#peek').hidden = true;
-  $('#roomName').textContent = s.chat === 'group' ? '수행평가 3조 6' : s.chat ? BOYS[s.chat].name : '';
+  $('#roomName').textContent = s.chat === 'group' ? '팀플 3조 6' : s.chat ? BOYS[s.chat].name : '';
   $('#where').textContent = s.meet || ''; $('#where').hidden = !s.meet; $('#me').hidden = true; $('#sp').textContent = ''; $('#tx').textContent = '';
   $('#play').style.backgroundImage = s.bg ? `url(img/bg_${s.bg}.webp)` : '';
   stage(g.who, 0); side();
